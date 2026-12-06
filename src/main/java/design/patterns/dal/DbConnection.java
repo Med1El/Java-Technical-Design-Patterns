@@ -4,21 +4,27 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 
-import design.patterns.config.ConfigReader;
+import design.patterns.utils.ConfigReader;
 
-public final class MariaDbConnection {
+public final class DbConnection {
 
 	private static Connection connection;
 
-	private MariaDbConnection() {
+	private DbConnection() {
 	}
 
 	public static synchronized Connection getConnection() {
 		try {
 			if (connection == null || connection.isClosed()) {
+				
+				String driverClass = ConfigReader.getConfigProperty("driver.class");
+				String driverName = ConfigReader.getConfigProperty("driver.name");
+				String dbName = ConfigReader.getConfigProperty("db.name");
+
+				Class.forName(driverClass);
 
 				connection = DriverManager.getConnection(
-						"jdbc:mariadb://localhost/" + ConfigReader.getConfigProperty("db.name") + "?sslMode=trust",
+						"jdbc:" + driverName + "://localhost/" + dbName + "?sslMode=trust",
 						"root", "");
 			}
 		} catch (SQLException e) {

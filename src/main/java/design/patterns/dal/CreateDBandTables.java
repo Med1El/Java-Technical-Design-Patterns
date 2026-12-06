@@ -4,15 +4,16 @@ import java.lang.reflect.Field;
 import java.sql.Connection;
 import java.sql.Statement;
 
-import design.patterns.config.ConfigReader;
+import design.patterns.utils.ConfigReader;
 import design.patterns.entities.User;
 import design.patterns.utils.MapUtils;
 
 public class CreateDBandTables {
+	
+	private static Connection connection = DbConnection.getConnection();
+	
 
 	public static void createDB() throws Exception {
-		Class.forName("org.mariadb.jdbc.Driver");
-		Connection connection = MariaDbConnection.getConnection();
 		Statement stmt = connection.createStatement();
 		stmt.executeUpdate("CREATE DATABASE IF NOT EXISTS " + ConfigReader.getConfigProperty("db.name"));
 	}
@@ -30,7 +31,7 @@ public class CreateDBandTables {
 		}
 		sql.deleteCharAt(sql.length() - 1);
 		sql.append(")");
-		Statement stmt = MariaDbConnection.getConnection().createStatement();
+		Statement stmt = connection.createStatement();
 		stmt.executeUpdate(sql.toString());
 	}
 

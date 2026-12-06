@@ -9,15 +9,11 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
-import design.patterns.utils.MapUtils;
+import design.patterns.utils.ReflectionSqlUtils;
 
 public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, U> {
 
-	private Connection connection;
-
-	public GenericDaoImpl() {
-		connection = MariaDbConnection.getConnection();
-	}
+	private Connection connection = DbConnection.getConnection();
 
 	@Override
 	public boolean add(T o) {
@@ -25,11 +21,9 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 			int numFields = o.getClass().getDeclaredFields().length;
 			StringBuilder sql = new StringBuilder("INSERT INTO " + o.tableName() + " (");
 			for (int i = 0; i < numFields; i++) {
-				sql.append(o.columns().get(o.getClass().getDeclaredFields()[i].getName()));
-				if (i < numFields - 1) {
-					sql.append(", ");
-				}
+				sql.append(o.columns().get(o.getClass().getDeclaredFields()[i].getName())+", ");
 			}
+			sql.deleteCharAt(sql.length() - 2);
 			sql.append(") VALUES (" + "?, ".repeat(numFields - 1) + "?)");
 			PreparedStatement statement = connection.prepareStatement(sql.toString());
 			for (int i = 0; i < numFields; i++) {
@@ -115,23 +109,19 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 		try {
 			StringBuilder sql = new StringBuilder("UPDATE " + o.tableName() + " SET");
 			for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
+				if(o.columns().get(o.getClass().getDeclaredFields()[i].getName()).equals(o.idColumn())) continue;
 				sql.append(" " + o.columns().get(o.getClass().getDeclaredFields()[i].getName())).append(" = ?,");
 			}
 			sql.deleteCharAt(sql.length() - 1);
 			sql.append(" WHERE " + o.idColumn() + " = ?");
 			PreparedStatement statement = connection.prepareStatement(sql.toString());
 			// get id field name to get id field value
+			int j = 1;
 			for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
-				statement.setObject(i + 1, o.getClass().getDeclaredFields()[i].get(o));
+				if(o.columns().get(o.getClass().getDeclaredFields()[i].getName()).equals(o.idColumn())) continue;
+				statement.setObject(j++, o.getClass().getDeclaredFields()[i].get(o));
 			}
-			Field idField = null;
-			for (Field field : o.getClass().getDeclaredFields()) {
-				if (field.getName().equals(MapUtils.getKeyByValue(o.columns(), o.idColumn()))) {
-					idField = field;
-					break;
-				}
-			}
-			statement.setObject(o.getClass().getDeclaredFields().length + 1, idField.get(o));
+			statement.setObject(j, ReflectionSqlUtils.getIdValue(o));
 			statement.executeUpdate();
 			return true;
 		} catch (SQLException | IllegalArgumentException | IllegalAccessException e) {
@@ -145,15 +135,18 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 		try {
 			StringBuilder sql = new StringBuilder("UPDATE " + o.tableName() + " SET");
 			for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
+				if(o.columns().get(o.getClass().getDeclaredFields()[i].getName()).equals(o.idColumn())) continue;
 				sql.append(" " + o.columns().get(o.getClass().getDeclaredFields()[i].getName())).append(" = ?,");
 			}
 			sql.deleteCharAt(sql.length() - 1);
 			sql.append(" WHERE " + o.idColumn() + " = ?");
 			PreparedStatement statement = connection.prepareStatement(sql.toString());
+			int j = 1;
 			for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
-				statement.setObject(i + 1, o.getClass().getDeclaredFields()[i].get(o));
+				if(o.columns().get(o.getClass().getDeclaredFields()[i].getName()).equals(o.idColumn())) continue;
+				statement.setObject(j++, o.getClass().getDeclaredFields()[i].get(o));
 			}
-			statement.setObject(o.getClass().getDeclaredFields().length + 1, id);
+			statement.setObject(j, id);
 			statement.executeUpdate();
 			return true;
 		} catch (SQLException | IllegalArgumentException | IllegalAccessException e) {
@@ -187,14 +180,7 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 				}
 				statement.setObject(parameterIndex++, o.getClass().getDeclaredFields()[i].get(o));
 			}
-			Field idField = null;
-			for (Field field : o.getClass().getDeclaredFields()) {
-				if (field.getName().equals(MapUtils.getKeyByValue(o.columns(), o.idColumn()))) {
-					idField = field;
-					break;
-				}
-			}
-			statement.setObject(parameterIndex, idField.get(o));
+			statement.setObject(parameterIndex, ReflectionSqlUtils.getIdValue(o));
 			statement.executeUpdate();
 			return true;
 		} catch (SQLException | IllegalArgumentException | IllegalAccessException e) {
@@ -242,18 +228,10 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 		try {
 			PreparedStatement statement = connection
 					.prepareStatement("DELETE FROM " + o.tableName() + " WHERE " + o.idColumn() + " = ?");
-			Field idField = null;
-			for (Field field : o.getClass().getDeclaredFields()) {
-				if (field.getName().equals(MapUtils.getKeyByValue(o.columns(), o.idColumn()))) {
-					idField = field;
-					break;
-				}
-			}
-			idField.get(o);
-			statement.setObject(1, idField.get(o));
+			statement.setObject(1, ReflectionSqlUtils.getIdValue(o));
 			statement.executeUpdate();
 			return true;
-		} catch (SQLException | IllegalArgumentException | IllegalAccessException e) {
+		} catch (SQLException | IllegalArgumentException e) {
 			e.printStackTrace();
 			return false;
 		}
@@ -298,30 +276,5 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 		}
 	}
 
-	private Object getIdValue(T o) {
-		try {
-			Field idField = null;
-			for (Field field : o.getClass().getDeclaredFields()) {
-				if (field.getName().equals(MapUtils.getKeyByValue(o.columns(), o.idColumn()))) {
-					idField = field;
-					break;
-				}
-			}
-			return idField.get(o);
-		} catch (IllegalArgumentException | IllegalAccessException e) {
-			e.printStackTrace();
-			return null;
-		}
-	}
-
-	// getColumnValue helper method to get the value of a column by its name
-	private Object getColumnValue(T o, String columnName) {
-		try {
-			Field field = o.getClass().getDeclaredField(MapUtils.getKeyByValue(o.columns(), columnName));
-			return field.get(o);
-		} catch (NoSuchFieldException | IllegalArgumentException | IllegalAccessException e) {
-			e.printStackTrace();
-			return null;
-		}
-	}
+	
 }

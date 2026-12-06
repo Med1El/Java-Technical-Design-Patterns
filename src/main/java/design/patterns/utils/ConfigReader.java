@@ -1,4 +1,4 @@
-package design.patterns.config;
+package design.patterns.utils;
 
 import java.io.File;
 import java.io.FileNotFoundException;
