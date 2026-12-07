@@ -21,7 +21,7 @@ public interface IGenericDao<T extends Persistable, U> {
 
     public boolean delete(T o);
 
-    public boolean deleteById(T o, U id);
+    public boolean deleteById(Class<T> c, U id);
 
     public List<T> getAll(Class<T> c);
 

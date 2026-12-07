@@ -237,15 +237,17 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 		}
 	}
 
+	@SuppressWarnings("unchecked")
 	@Override
-	public boolean deleteById(T o, U id) {
+	public boolean deleteById(Class<T> c, U id) {
 		try {
+			Object o = c.getDeclaredConstructor().newInstance();
 			PreparedStatement statement = connection
-					.prepareStatement("DELETE FROM " + o.tableName() + " WHERE " + o.idColumn() + " = ?");
+					.prepareStatement("DELETE FROM " + ((T) o).tableName() + " WHERE " + ((T) o).idColumn() + " = ?");
 			statement.setObject(1, id);
 			statement.executeUpdate();
 			return true;
-		} catch (SQLException e) {
+		} catch (SQLException | InstantiationException | IllegalAccessException | InvocationTargetException | NoSuchMethodException e) {
 			e.printStackTrace();
 			return false;
 		}

@@ -1,7 +1,5 @@
 package design.patterns.servlet;
 
-import java.util.List;
-
 import design.patterns.dal.CreateDBandTables;
 import design.patterns.dal.IGenericDao;
 import design.patterns.entities.User;
@@ -37,8 +35,9 @@ public class FrontController extends HttpServlet {
 			//userDao.updateById(new User.UserBuilder().firstName("Allal").lastName("El fassi").address("marjane").build(), 1L);
 			//userDao.update(new User.UserBuilder().userId(1L).firstName("Allal").lastName("El fassi").address("marjane route case").build());
 			//userDao.patch(new User.UserBuilder().userId(1L).username("alevi").build());
-			userDao.patchById(new User.UserBuilder().username("alevico").build(), 1L);
-			response.getWriter().write("User updated successfully \n");
+			//userDao.patchById(new User.UserBuilder().username("alevico").build(), 1L);
+			//response.getWriter().write("User updated successfully \n");
+			userDao.deleteById(User.class, 5L);
 			response.getWriter().write(""+userDao.getAll(User.class));
 
 		} catch (Exception e) {
