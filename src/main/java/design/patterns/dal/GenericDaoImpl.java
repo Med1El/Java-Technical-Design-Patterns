@@ -17,22 +17,23 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 
 	@Override
 	public boolean add(T o) {
-		try {
-			int numFields = o.getClass().getDeclaredFields().length;
-			StringBuilder sql = new StringBuilder("INSERT INTO " + o.tableName() + " (");
-			for (int i = 0; i < numFields; i++) {
-				sql.append(o.columns().get(o.getClass().getDeclaredFields()[i].getName())+", ");
-			}
-			sql.deleteCharAt(sql.length() - 2);
-			sql.append(") VALUES (" + "?, ".repeat(numFields - 1) + "?)");
-			PreparedStatement statement = connection.prepareStatement(sql.toString());
+		int numFields = o.getClass().getDeclaredFields().length;
+		StringBuilder sql = new StringBuilder("INSERT INTO " + o.tableName() + " (");
+		for (int i = 0; i < numFields; i++) {
+			sql.append(o.columns().get(o.getClass().getDeclaredFields()[i].getName()) + ", ");
+		}
+		sql.deleteCharAt(sql.length() - 2);
+		sql.append(") VALUES (" + "?, ".repeat(numFields - 1) + "?)");
+
+		try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
+
 			for (int i = 0; i < numFields; i++) {
 				statement.setObject(i + 1, o.getClass().getDeclaredFields()[i].get(o));
 			}
 			// System.out.println(statement.toString());
 			statement.executeUpdate();
 			return true;
-		} catch (SQLException | IllegalArgumentException | IllegalAccessException e) {
+		} catch (SQLException | IllegalAccessException e) {
 			e.printStackTrace();
 			return false;
 		}
@@ -40,26 +41,34 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 
 	@Override
 	public T findById(Class<T> c, U id) {
+		T t = null;
 		try {
-			T t = (T) c.getDeclaredConstructor().newInstance();
-			PreparedStatement statement = connection
-					.prepareStatement("SELECT * FROM " + t.tableName() + " WHERE " + t.idColumn() + " = ?");
+			t = (T) c.getDeclaredConstructor().newInstance();
+		} catch (InstantiationException | IllegalAccessException | IllegalArgumentException | InvocationTargetException
+				| NoSuchMethodException e) {
+			e.printStackTrace();
+			throw new IllegalStateException("Cannot create " + c.getName(), e);
+		}
+
+		try (PreparedStatement statement = connection
+				.prepareStatement("SELECT * FROM " + t.tableName() + " WHERE " + t.idColumn() + " = ?")) {
 			statement.setObject(1, id);
-			ResultSet resultSet = statement.executeQuery();
-			if (resultSet.next()) {
-				T entity = (T) c.getDeclaredConstructor().newInstance();
-				for (Field field : c.getDeclaredFields()) {
-					String sqlColumn = t.columns().get(field.getName());
-					if (sqlColumn != null) {
-						field.set(entity, resultSet.getObject(sqlColumn));
+			try (ResultSet resultSet = statement.executeQuery()) {
+				if (resultSet.next()) {
+					T entity = (T) c.getDeclaredConstructor().newInstance();
+					for (Field field : c.getDeclaredFields()) {
+						String sqlColumn = t.columns().get(field.getName());
+						if (sqlColumn != null) {
+							field.set(entity, resultSet.getObject(sqlColumn));
+						}
 					}
+					return entity;
+				} else {
+					return null;
 				}
-				return entity;
-			} else {
-				return null;
 			}
-		} catch (SQLException | InstantiationException | IllegalAccessException | IllegalArgumentException
-				| InvocationTargetException | NoSuchMethodException e) {
+		} catch (SQLException | InstantiationException | IllegalAccessException | InvocationTargetException
+				| NoSuchMethodException e) {
 			e.printStackTrace();
 			return null;
 		}
@@ -67,36 +76,44 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 
 	@Override
 	public List<T> findByKeyword(Class<T> c, String param, String value) {
+		T t = null;
 		try {
-			T t = (T) c.getDeclaredConstructor().newInstance();
-			boolean paramFound = false;
-			String columnName = "";
-			for (String s : t.columns().keySet()) {
-				if (s.equals(param)) {
-					paramFound = true;
-					columnName = t.columns().get(param);
-					break;
-				}
+			t = (T) c.getDeclaredConstructor().newInstance();
+		} catch (InstantiationException | IllegalAccessException | InvocationTargetException
+				| NoSuchMethodException e) {
+			e.printStackTrace();
+			throw new IllegalStateException("Cannot create " + c.getName(), e);
+		}
+		boolean paramFound = false;
+		String columnName = "";
+		for (String s : t.columns().keySet()) {
+			if (s.equals(param)) {
+				paramFound = true;
+				columnName = t.columns().get(param);
+				break;
 			}
-			if (!paramFound) {
-				throw new IllegalArgumentException("Parameter " + param + " not found in class " + c.getName());
-			}
-			PreparedStatement statement = connection
-					.prepareStatement("SELECT * FROM " + t.tableName() + " WHERE " + columnName + " = ?");
+		}
+		if (!paramFound) {
+			throw new IllegalArgumentException("Parameter " + param + " not found in class " + c.getName());
+		}
+
+		try (PreparedStatement statement = connection
+				.prepareStatement("SELECT * FROM " + t.tableName() + " WHERE " + columnName + " = ?")) {
 			statement.setObject(1, value);
-			ResultSet resultSet = statement.executeQuery();
-			List<T> list = new ArrayList<>();
-			while (resultSet.next()) {
-				T entity = (T) c.getDeclaredConstructor().newInstance();
-				for (Field field : c.getDeclaredFields()) {
-					String sqlColumn = t.columns().get(field.getName());
-					if (sqlColumn != null) {
-						field.set(entity, resultSet.getObject(sqlColumn));
+			try (ResultSet resultSet = statement.executeQuery()) {
+				List<T> list = new ArrayList<>();
+				while (resultSet.next()) {
+					T entity = (T) c.getDeclaredConstructor().newInstance();
+					for (Field field : c.getDeclaredFields()) {
+						String sqlColumn = t.columns().get(field.getName());
+						if (sqlColumn != null) {
+							field.set(entity, resultSet.getObject(sqlColumn));
+						}
 					}
+					list.add(entity);
 				}
-				list.add(entity);
+				return list;
 			}
-			return list;
 		} catch (SQLException | InstantiationException | IllegalAccessException | IllegalArgumentException
 				| InvocationTargetException | NoSuchMethodException e) {
 			e.printStackTrace();
@@ -106,19 +123,19 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 
 	@Override
 	public boolean update(T o) {
-		try {
-			StringBuilder sql = new StringBuilder("UPDATE " + o.tableName() + " SET");
-			for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
-				if(o.columns().get(o.getClass().getDeclaredFields()[i].getName()).equals(o.idColumn())) continue;
-				sql.append(" " + o.columns().get(o.getClass().getDeclaredFields()[i].getName())).append(" = ?,");
-			}
-			sql.deleteCharAt(sql.length() - 1);
-			sql.append(" WHERE " + o.idColumn() + " = ?");
-			PreparedStatement statement = connection.prepareStatement(sql.toString());
-			// get id field name to get id field value
+		StringBuilder sql = new StringBuilder("UPDATE " + o.tableName() + " SET");
+		for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
+			if (o.columns().get(o.getClass().getDeclaredFields()[i].getName()).equals(o.idColumn()))
+				continue;
+			sql.append(" " + o.columns().get(o.getClass().getDeclaredFields()[i].getName())).append(" = ?,");
+		}
+		sql.deleteCharAt(sql.length() - 1);
+		sql.append(" WHERE " + o.idColumn() + " = ?");
+		try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
 			int j = 1;
 			for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
-				if(o.columns().get(o.getClass().getDeclaredFields()[i].getName()).equals(o.idColumn())) continue;
+				if (o.columns().get(o.getClass().getDeclaredFields()[i].getName()).equals(o.idColumn()))
+					continue;
 				statement.setObject(j++, o.getClass().getDeclaredFields()[i].get(o));
 			}
 			statement.setObject(j, ReflectionSqlUtils.getIdValue(o));
@@ -132,18 +149,19 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 
 	@Override
 	public boolean updateById(T o, U id) {
-		try {
-			StringBuilder sql = new StringBuilder("UPDATE " + o.tableName() + " SET");
-			for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
-				if(o.columns().get(o.getClass().getDeclaredFields()[i].getName()).equals(o.idColumn())) continue;
-				sql.append(" " + o.columns().get(o.getClass().getDeclaredFields()[i].getName())).append(" = ?,");
-			}
-			sql.deleteCharAt(sql.length() - 1);
-			sql.append(" WHERE " + o.idColumn() + " = ?");
-			PreparedStatement statement = connection.prepareStatement(sql.toString());
+		StringBuilder sql = new StringBuilder("UPDATE " + o.tableName() + " SET");
+		for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
+			if (o.columns().get(o.getClass().getDeclaredFields()[i].getName()).equals(o.idColumn()))
+				continue;
+			sql.append(" " + o.columns().get(o.getClass().getDeclaredFields()[i].getName())).append(" = ?,");
+		}
+		sql.deleteCharAt(sql.length() - 1);
+		sql.append(" WHERE " + o.idColumn() + " = ?");
+		try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
 			int j = 1;
 			for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
-				if(o.columns().get(o.getClass().getDeclaredFields()[i].getName()).equals(o.idColumn())) continue;
+				if (o.columns().get(o.getClass().getDeclaredFields()[i].getName()).equals(o.idColumn()))
+					continue;
 				statement.setObject(j++, o.getClass().getDeclaredFields()[i].get(o));
 			}
 			statement.setObject(j, id);
@@ -157,9 +175,10 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 
 	@Override
 	public boolean patch(T o) {
+		StringBuilder sql = new StringBuilder("UPDATE " + o.tableName() + " SET");
+		int parameterIndex = 1;
+
 		try {
-			StringBuilder sql = new StringBuilder("UPDATE " + o.tableName() + " SET");
-			int parameterIndex = 1;
 			for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
 				if (o.getClass().getDeclaredFields()[i].get(o) == null) {
 					continue;
@@ -167,12 +186,15 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 				sql.append(" " + o.columns().get(o.getClass().getDeclaredFields()[i].getName())).append(" = ?,");
 				parameterIndex++;
 			}
-			if (parameterIndex == 1) {
-				return false;
-			}
-			sql.deleteCharAt(sql.length() - 1);
-			sql.append(" WHERE " + o.idColumn() + " = ?");
-			PreparedStatement statement = connection.prepareStatement(sql.toString());
+		} catch (IllegalArgumentException | IllegalAccessException e) {
+			e.printStackTrace();
+		}
+		if (parameterIndex == 1) {
+			return false;
+		}
+		sql.deleteCharAt(sql.length() - 1);
+		sql.append(" WHERE " + o.idColumn() + " = ?");
+		try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
 			parameterIndex = 1;
 			for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
 				if (o.getClass().getDeclaredFields()[i].get(o) == null) {
@@ -183,7 +205,7 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 			statement.setObject(parameterIndex, ReflectionSqlUtils.getIdValue(o));
 			statement.executeUpdate();
 			return true;
-		} catch (SQLException | IllegalArgumentException | IllegalAccessException e) {
+		} catch (SQLException | IllegalAccessException e) {
 			e.printStackTrace();
 			return false;
 		}
@@ -191,9 +213,9 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 
 	@Override
 	public boolean patchById(T o, U id) {
+		StringBuilder sql = new StringBuilder("UPDATE " + o.tableName() + " SET");
+		int parameterIndex = 1;
 		try {
-			StringBuilder sql = new StringBuilder("UPDATE " + o.tableName() + " SET");
-			int parameterIndex = 1;
 			for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
 				if (o.getClass().getDeclaredFields()[i].get(o) == null) {
 					continue;
@@ -201,12 +223,15 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 				sql.append(" " + o.columns().get(o.getClass().getDeclaredFields()[i].getName())).append(" = ?,");
 				parameterIndex++;
 			}
-			if (parameterIndex == 1) {
-				return false;
-			}
-			sql.deleteCharAt(sql.length() - 1);
-			sql.append(" WHERE " + o.idColumn() + " = ?");
-			PreparedStatement statement = connection.prepareStatement(sql.toString());
+		} catch (IllegalArgumentException | IllegalAccessException e) {
+			e.printStackTrace();
+		}
+		if (parameterIndex == 1) {
+			return false;
+		}
+		sql.deleteCharAt(sql.length() - 1);
+		sql.append(" WHERE " + o.idColumn() + " = ?");
+		try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
 			parameterIndex = 1;
 			for (int i = 0; i < o.getClass().getDeclaredFields().length; i++) {
 				if (o.getClass().getDeclaredFields()[i].get(o) == null) {
@@ -225,9 +250,8 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 
 	@Override
 	public boolean delete(T o) {
-		try {
-			PreparedStatement statement = connection
-					.prepareStatement("DELETE FROM " + o.tableName() + " WHERE " + o.idColumn() + " = ?");
+		try (PreparedStatement statement = connection
+				.prepareStatement("DELETE FROM " + o.tableName() + " WHERE " + o.idColumn() + " = ?")) {
 			statement.setObject(1, ReflectionSqlUtils.getIdValue(o));
 			statement.executeUpdate();
 			return true;
@@ -242,12 +266,15 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 	public boolean deleteById(Class<T> c, U id) {
 		try {
 			Object o = c.getDeclaredConstructor().newInstance();
-			PreparedStatement statement = connection
-					.prepareStatement("DELETE FROM " + ((T) o).tableName() + " WHERE " + ((T) o).idColumn() + " = ?");
-			statement.setObject(1, id);
-			statement.executeUpdate();
-			return true;
-		} catch (SQLException | InstantiationException | IllegalAccessException | InvocationTargetException | NoSuchMethodException e) {
+
+			try (PreparedStatement statement = connection
+					.prepareStatement("DELETE FROM " + ((T) o).tableName() + " WHERE " + ((T) o).idColumn() + " = ?")) {
+				statement.setObject(1, id);
+				statement.executeUpdate();
+				return true;
+			}
+		} catch (SQLException | InstantiationException | IllegalAccessException | InvocationTargetException
+				| NoSuchMethodException e) {
 			e.printStackTrace();
 			return false;
 		}
@@ -257,20 +284,21 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 	public List<T> getAll(Class<T> c) {
 		try {
 			T t = (T) c.getDeclaredConstructor().newInstance();
-			PreparedStatement statement = connection.prepareStatement("SELECT * FROM " + t.tableName());
-			ResultSet resultSet = statement.executeQuery();
-			List<T> list = new java.util.ArrayList<>();
-			while (resultSet.next()) {
-				T entity = (T) c.getDeclaredConstructor().newInstance();
-				for (Field field : c.getDeclaredFields()) {
-					String sqlColumn = t.columns().get(field.getName());
-					if (sqlColumn != null) {
-						field.set(entity, resultSet.getObject(sqlColumn));
+			try (PreparedStatement statement = connection.prepareStatement("SELECT * FROM " + t.tableName());
+					ResultSet resultSet = statement.executeQuery()) {
+				List<T> list = new java.util.ArrayList<>();
+				while (resultSet.next()) {
+					T entity = (T) c.getDeclaredConstructor().newInstance();
+					for (Field field : c.getDeclaredFields()) {
+						String sqlColumn = t.columns().get(field.getName());
+						if (sqlColumn != null) {
+							field.set(entity, resultSet.getObject(sqlColumn));
+						}
 					}
+					list.add(entity);
 				}
-				list.add(entity);
+				return list;
 			}
-			return list;
 		} catch (SQLException | InstantiationException | IllegalArgumentException | InvocationTargetException
 				| NoSuchMethodException | IllegalAccessException e) {
 			e.printStackTrace();
@@ -278,5 +306,4 @@ public class GenericDaoImpl<T extends Persistable, U> implements IGenericDao<T, 
 		}
 	}
 
-	
 }
